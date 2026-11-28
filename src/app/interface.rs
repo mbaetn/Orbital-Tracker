@@ -5,7 +5,7 @@ use crossterm::{
 };
 use std::io::{stdout, Error, Stdout};
 use ratatui::{
-    Terminal, backend::CrosstermBackend, layout::{Constraint, Direction, Layout}, style::{Color, Modifier, Style}, text::{Span, Line}, widgets::{Block, BorderType, Borders, Padding, Paragraph, Row, Table, TableState, Widget, canvas::{Canvas, Map, MapResolution, Points}},
+    Terminal, backend::CrosstermBackend, layout::{Constraint, Direction, Layout}, style::{Color, Modifier, Style}, text::{Span, Line}, widgets::{Block, BorderType, Borders, Padding, Paragraph, Row, Table, TableState, Widget, canvas::{Canvas, Line as CanvasLine, Map, MapResolution, Points}},
 };
 
 // Internal imports
@@ -53,7 +53,7 @@ impl Interface{
     }
 
     // region drawing
-    pub fn draw(&mut self, tracked_positions: Vec<SatelliteState>,  history: &[LongLatCoordinates], current_page:usize, nb_pages:usize, search_state: SearchState) -> Result<(), Error>{
+    pub fn draw(&mut self, tracked_positions: Vec<SatelliteState>,  history: &[LongLatCoordinates], current_page:usize, nb_pages:usize, search_state: SearchState, footprint: &Vec<LongLatCoordinates>, footprint_angle_rad: f64, radar_angle_deg: f64) -> Result<(), Error>{
 
         self.terminal.draw(|frame| {
             let area = frame.area();
@@ -78,16 +78,16 @@ impl Interface{
 
             self.visible_rows = (inner_layer[0].height as usize).saturating_sub(7);
 
-            let current_selection= self.table_state.selected().expect("No satellite selected");
+            let current_selection = self.table_state.selected().unwrap_or(0).min(tracked_positions.len().saturating_sub(1));
 
             // Position of the selected satellite to print "🛰️"
-            let pos  = if tracked_positions.is_empty(){
+            let pos = if tracked_positions.is_empty(){
                 LongLatCoordinates::default()
             } else {
                 tracked_positions[current_selection].pos
             };
 
-            let canvas = Self::get_map_canvas(&tracked_positions, history, current_selection);
+            let canvas = Self::get_map_canvas(&tracked_positions, history, current_selection, &footprint, footprint_angle_rad, radar_angle_deg);
             let page_number:usize = current_page.saturating_add(1);
             let infos = Self::get_table(&tracked_positions, page_number, nb_pages);
             let zoomed_map = Self::get_zoomed_canvas(pos);
@@ -100,6 +100,7 @@ impl Interface{
         })?;
         Ok(())
     }
+
 
     /// Status bar informations
     fn get_status_bar<'a>(search_state: SearchState<'a>) -> Line<'a> {
@@ -183,8 +184,58 @@ impl Interface{
 
     }
 
+    /// Build footprint segments while skipping antimeridian jumps
+    fn get_footprint(footprint: &[LongLatCoordinates]) -> Vec<CanvasLine> {
+        footprint
+            .windows(2)
+            .filter_map(|w| {
+                let p1 = w[0];
+                let p2 = w[1];
+                if (p1.longitude - p2.longitude).abs() > 180.0 {
+                    return None;
+                }
+                Some(CanvasLine {
+                    x1: p1.longitude,
+                    y1: p1.latitude,
+                    x2: p2.longitude,
+                    y2: p2.latitude,
+                    color: Color::Green,
+                })
+            })
+            .collect()
+    }
+
+    /// Compute the rotating radar ray from the selected satellite to its footprint edge
+    fn get_radar_beam(origin: LongLatCoordinates,footprint_angle_rad: f64,radar_angle_deg: f64) -> Option<CanvasLine> {
+        let phi_0 = origin.latitude.to_radians();
+        let lambda_0 = origin.longitude.to_radians();
+        let theta = radar_angle_deg.to_radians();
+
+        let lat_rad = (phi_0.sin() * footprint_angle_rad.cos() + phi_0.cos() * footprint_angle_rad.sin() * theta.cos())
+            .clamp(-1.0, 1.0)
+            .asin();
+        let d_lon = (theta.sin() * footprint_angle_rad.sin() * phi_0.cos())
+            .atan2(footprint_angle_rad.cos() - phi_0.sin() * lat_rad.sin());
+        let mut lon_deg = (lambda_0 + d_lon).to_degrees();
+        if lon_deg > 180.0 {
+            lon_deg -= 360.0;
+        } else if lon_deg < -180.0 {
+            lon_deg += 360.0;
+        }
+        if (origin.longitude - lon_deg).abs() > 180.0 {
+            return None;
+        }
+        Some(CanvasLine {
+            x1: origin.longitude,
+            y1: origin.latitude,
+            x2: lon_deg,
+            y2: lat_rad.to_degrees(),
+            color: Color::Green,
+        })
+    }
+
     /// Big map construction
-    fn get_map_canvas(tracked_positions: &[SatelliteState], history: &[LongLatCoordinates], current_selection:usize) -> impl Widget{
+    fn get_map_canvas<'a>(tracked_positions: &'a [SatelliteState], history: &'a [LongLatCoordinates], current_selection: usize, footprint: &'a [LongLatCoordinates], footprint_angle_rad: f64, radar_angle_deg: f64) -> impl Widget + 'a{
         Canvas::default()
                 .block(Block::default()
                     .title(" Orbital Tracker - Radar 2D ")
@@ -205,11 +256,14 @@ impl Interface{
                         .map(|coord| (coord.longitude, coord.latitude))
                         .collect();
 
-
                     ctx.draw(&Points{
                         coords: &coords_tuples,
                         color:Color::Blue
                     });
+
+                    for line in Self::get_footprint(footprint) {
+                        ctx.draw(&line);
+                    }
 
                     for target in tracked_positions {
                         ctx.print(
@@ -218,20 +272,16 @@ impl Interface{
                             ratatui::text::Span::styled("+", Style::new().fg(Color::Yellow)),
                         );
                     }
-
-
-                    let pos = if tracked_positions.is_empty(){
-                        LongLatCoordinates::default()
-                    }else {
-                        tracked_positions[current_selection].pos
-                    };
-                    // Draw satellite
-                    ctx.print(pos.longitude, pos.latitude, "🛰️");
+                    if !tracked_positions.is_empty() {
+                        let pos = tracked_positions[current_selection].pos;
+                        if let Some(beam) = Self::get_radar_beam(pos, footprint_angle_rad, radar_angle_deg) {
+                            ctx.draw(&beam);
+                        }
+                        ctx.print(pos.longitude, pos.latitude, "🛰️");
+                    }
                 })
 
         }
-
-
 
     // region system handling
     pub fn enter_alternate_screen() -> Result<(), Error>{
@@ -249,7 +299,6 @@ impl Interface{
     }
 
 }
-
 
 impl Drop for Interface{
     fn drop(&mut self){

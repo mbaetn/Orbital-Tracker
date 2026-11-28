@@ -25,6 +25,8 @@ pub struct App{
     page_index: usize,
     satellites: Vec<SatelliteEntity>,
     history: Vec<LongLatCoordinates>,
+    footprint: Vec<LongLatCoordinates>,
+    footprint_angle: f64,
     should_quit: bool,
     visible_rows: usize,
     is_searching: bool,
@@ -57,6 +59,8 @@ impl App{
         let satellites: Vec<SatelliteEntity> =  tle_satellites.into_iter().filter_map(|target| Self::to_satellite_entity(target).ok().flatten()).collect();
 
         let history = Vec::new();
+        let footprint = Vec::new();
+        let footprint_angle : f64  = 0.0;
         let should_quit = false;
         let selected_index:usize = 0;
         let visible_rows:usize = 15;
@@ -64,7 +68,7 @@ impl App{
         let is_searching = false;
         let search_query = String::new();
         let filtered_indices:Vec<usize> = (0..satellites.len()).collect();
-        let res = Self{selected_index, page_index, satellites, history, should_quit, visible_rows, is_searching, search_query, filtered_indices};
+        let res = Self{selected_index, page_index, satellites, history, footprint, footprint_angle, should_quit, visible_rows, is_searching, search_query, filtered_indices};
 
         Ok(res)
     }
@@ -82,7 +86,11 @@ impl App{
 
 
         self.update_history(45)?;
+        let mut radar_angle_deg: f64 = 0.0;
+
+
         while !self.should_quit{
+            radar_angle_deg = (radar_angle_deg + 6.0) % 360.0;
             self.visible_rows = ui.get_visible_rows().max(1);
             let start_index = (self.page_index)*self.visible_rows;
             let tracked_positions: Vec<SatelliteState> = self.compute_positions(Utc::now(), start_index, start_index + self.visible_rows);
@@ -100,10 +108,10 @@ impl App{
             ui.set_selected_row(self.selected_index);
             let nb_pages = self.calculate_page_count();
             let search_state = SearchState{is_searching:self.is_searching, query: &self.search_query};
-            ui.draw(tracked_positions, &self.history, self.page_index, nb_pages, search_state)?;
+            ui.draw(tracked_positions, &self.history, self.page_index, nb_pages, search_state, &self.footprint, self.footprint_angle, radar_angle_deg)?;
 
 
-            if poll(Duration::from_millis(1000))? { // If nothing happens during dt, skip that part and refresh position
+            if poll(Duration::from_millis(100))? { // If nothing happens during dt, skip that part and refresh position
                 if let Event::Key(key_event) = read()? {
                     self.handle_command(key_event);
                 }
@@ -207,6 +215,48 @@ impl App{
                 let coords = LongLatCoordinates::from_cartesian(prediction.position, current_step_time);
                 history.push(coords);
             }
+        }
+
+        // Footprint calculation
+        let current_step_time = now;
+
+        if let Ok(prediction) = propagator.get_position(current_step_time){
+            let footprint_angle = SGP4Propagator::get_footprint(prediction.position);
+            self.footprint_angle = footprint_angle;
+
+            let coords = LongLatCoordinates::from_cartesian(prediction.position, current_step_time);
+
+            let phi_0 = coords.latitude.to_radians();
+            let lambda_0 = coords.longitude.to_radians();
+            let mut footprint = Vec::new();
+
+            let steps = 72; // tous les 5 degrés (360 / 72)
+
+            for i in 0..=steps {
+                let theta = (i as f64) * 2.0 * std::f64::consts::PI / (steps as f64);
+
+                let lat_rad = (phi_0.sin() * footprint_angle.cos()
+                    + phi_0.cos() * footprint_angle.sin() * theta.cos())
+                .clamp(-1.0, 1.0)
+                .asin();
+
+                let d_lon = (theta.sin() * footprint_angle.sin() * phi_0.cos())
+                    .atan2(footprint_angle.cos() - phi_0.sin() * lat_rad.sin());
+
+                let mut lon_deg = (lambda_0 + d_lon).to_degrees();
+                if lon_deg > 180.0 {
+                    lon_deg -= 360.0;
+                } else if lon_deg < -180.0 {
+                    lon_deg += 360.0;
+                }
+
+                footprint.push(LongLatCoordinates {
+                    latitude: lat_rad.to_degrees(),
+                    longitude: lon_deg,
+                });
+            }
+
+            self.footprint = footprint;
         }
 
         self.history = history;
