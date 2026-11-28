@@ -1,6 +1,6 @@
 # Orbital Tracker
 
-![Demo](Demo.png)
+![Demo](demo.gif)
 
 Implementation of a Satellite Tracker fully made in Rust.
 
@@ -25,7 +25,7 @@ The project separates TLE ingestion, orbital propagation, coordinate conversion,
 
 * **`main.rs`:** Initializes the application and runs it.
 * **`app.rs`:** Loads environment variables, run the main loop, filtered indices, pagination state, ground track history, and radar sweep angle. It handles keyboard input via Crossterm (`/` search, `Esc`, arrows, `Ctrl+Q`) and updates state on each tick.
-* **`api.rs` :** Calls the Keeptrack api, or load TLE data using `tle_cache.josn`
+* **`api.rs` :** Calls the KeepTrack API, or load TLE data using `tle_cache.josn`
 * **`physic.rs`:** Wraps SGP4 propagation from TLE sets to predict satellite positions at any timestamp without repeated API calls. It filters out invalid orbital elements safely and computes the geocentric footprint angle from altitude and minimum elevation.
 * **`coordinates.rs`:** Converts SGP4 Cartesian vectors in the inertial TEME frame into spherical/geodetic `(longitude, latitude)` coordinates (`LongLatCoordinates`). It accounts for Earth's rotation over time (`DateTime<Utc>`) so orbital paths and radar beams map accurately onto the globe.
 * **`interface.rs`:** Renders the Ratatui interface over Crossterm using a split layout with a 2D map canvas, zoomed view, satellite table, and status bar. It draws historical points, other satellites, the active satellite, and the rotating radar ray.
