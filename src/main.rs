@@ -1,5 +1,3 @@
-// External imports
-
 // Local imports
 mod app;
 use app::App;

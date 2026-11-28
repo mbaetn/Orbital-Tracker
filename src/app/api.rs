@@ -34,6 +34,7 @@ impl ApiClient{
         ApiClient { base_url: base_url.to_string(), api_key: api_key.to_string() }
     }
 
+    /// Calls the api to get satellites tle or load the json cache file
     pub fn get_satellites_tles(&self)->Result<Vec<TleData>, Box<dyn Error>>{
 
         let cache_file = "tle_cache.json";

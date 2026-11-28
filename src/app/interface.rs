@@ -14,6 +14,7 @@ use coordinates::LongLatCoordinates;
 
 use crate::app::{SatelliteState, SearchState};
 
+/// Interface, draws the app
 pub struct Interface{
     terminal: Terminal<CrosstermBackend<Stdout>>,
     table_state: TableState,
@@ -41,6 +42,7 @@ impl Interface{
         Ok(())
     }
 
+    /// Get the number of rows that can be displayed on the table
     pub fn get_visible_rows(&self)-> usize{
         self.visible_rows
     }
@@ -56,16 +58,19 @@ impl Interface{
         self.terminal.draw(|frame| {
             let area = frame.area();
 
+            // Split layout : main and status
             let root_layout = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Min(0), Constraint::Length(1)])
                 .split(area);
 
+            // Main part
             let outer_layout  = Layout::default()
                 .direction(Direction::Horizontal)
                 .margin(1)
                 .constraints(vec![Constraint::Percentage(70), Constraint::Length(1), Constraint::Percentage(30)]) // Length 1 is a spacer
                 .split(root_layout[0]);
+
             let inner_layer = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints(vec![Constraint::Percentage(50), Constraint::Percentage(50)])
@@ -74,11 +79,14 @@ impl Interface{
             self.visible_rows = (inner_layer[0].height as usize).saturating_sub(7);
 
             let current_selection= self.table_state.selected().expect("No satellite selected");
+
+            // Position of the selected satellite to print "🛰️"
             let pos  = if tracked_positions.is_empty(){
                 LongLatCoordinates::default()
             } else {
                 tracked_positions[current_selection].pos
             };
+
             let canvas = Self::get_map_canvas(&tracked_positions, history, current_selection);
             let page_number:usize = current_page.saturating_add(1);
             let infos = Self::get_table(&tracked_positions, page_number, nb_pages);
@@ -93,6 +101,7 @@ impl Interface{
         Ok(())
     }
 
+    /// Status bar informations
     fn get_status_bar<'a>(search_state: SearchState<'a>) -> Line<'a> {
         if search_state.is_searching {
             Line::from(vec![
@@ -115,6 +124,7 @@ impl Interface{
         }
     }
 
+    /// Construct the table with satellites informations
     fn get_table(data: &[SatelliteState], current_page:usize, nb_pages:usize) -> Table<'static>{
 
         let rows:Vec<_> = data.iter().map(|target| Row::new(
@@ -150,6 +160,8 @@ impl Interface{
 
     }
 
+
+    /// Top right part, focus on the selected satellite
     fn get_zoomed_canvas(pos:LongLatCoordinates) -> impl Widget{
         let zoom_space = 20.0;
         Canvas::default()
@@ -171,6 +183,7 @@ impl Interface{
 
     }
 
+    /// Big map construction
     fn get_map_canvas(tracked_positions: &[SatelliteState], history: &[LongLatCoordinates], current_selection:usize) -> impl Widget{
         Canvas::default()
                 .block(Block::default()

@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-
+/// Position in longitude / latitude
 #[derive(Copy, Clone, Default)]
 pub struct LongLatCoordinates{
     pub longitude:f64,

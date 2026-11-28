@@ -1,6 +1,7 @@
 use super::TleData;
 use super::SGP4Propagator;
 
+/// A struct that gather `tle` and `propagator` of one satellite
 pub struct SatelliteEntity{
     tle : TleData,
     propagator : SGP4Propagator

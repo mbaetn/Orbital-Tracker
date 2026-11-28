@@ -69,6 +69,7 @@ impl App{
         Ok(res)
     }
 
+    /// Converts Tle Data from a satellite to `SatelliteEntity` (only name and pos in long/lat format)
     fn to_satellite_entity(target: TleData) -> Result<Option<SatelliteEntity>, Box<dyn Error>>{
         let propagator = SGP4Propagator::new(&target)?;
         Ok(Some(SatelliteEntity::new(target, propagator)))
@@ -83,7 +84,6 @@ impl App{
         self.update_history(45)?;
         while !self.should_quit{
             self.visible_rows = ui.get_visible_rows().max(1);
-
             let start_index = (self.page_index)*self.visible_rows;
             let tracked_positions: Vec<SatelliteState> = self.compute_positions(Utc::now(), start_index, start_index + self.visible_rows);
             let max_index = tracked_positions.len().saturating_sub(1);
@@ -116,7 +116,7 @@ impl App{
 
     }
 
-    /// Satellite index in `filtered_satellites`
+    /// Returns satellite index in `filtered_satellites`
     fn active_satellite_index(&self) -> usize {
         let filtered_satellites:Vec<&SatelliteEntity> = self.filtered_indices.iter().map(|&i| self.satellites.get(i).unwrap()).collect();
         if self.filtered_indices.is_empty() {
@@ -127,6 +127,7 @@ impl App{
         raw.min(filtered_satellites.len()-1)
     }
 
+    /// Number of displayable pages
     fn calculate_page_count(&self)->usize{
         self.filtered_indices.len().div_ceil(self.visible_rows.max(1))
     }
@@ -160,6 +161,8 @@ impl App{
         Some(SatelliteState{name: name.to_string(), pos})
     }
 
+
+    /// Update list of satellites with active filters
     fn update_satellites(&mut self) {
         let query = self.search_query.trim().to_lowercase();
 
@@ -182,6 +185,7 @@ impl App{
     }
 
 
+    /// Compute satellite ground track for the selected satellite and update the `history` property
     fn update_history(&mut self, timelaps:i64) -> Result<(), Box <dyn Error>>{
         let mut history = Vec::new();
 
@@ -232,37 +236,17 @@ impl App{
         }
     }
 
+
     fn process_enter(&mut self){
         if self.is_searching{
             self.is_searching = false;
         }
 
     }
-    fn process_next_command(&mut self){
-        let new_index = (self.selected_index.saturating_add(1)).min(self.visible_rows-1);
-        let _= self.select_satellite(new_index);
-    }
-
-    fn process_next_page_command(&mut self){
-        let nb_page = self.calculate_page_count();
-        self.page_index = self.page_index.saturating_add(1).min(nb_page.saturating_sub(1)); // index pages : 0..nb_pages-1
-        let _= self.select_satellite(self.selected_index); // Update the satellite at the current index
-    }
-
-    fn process_previous_page_command(&mut self){
-        self.page_index = self.page_index.saturating_sub(1).max(0);
-        let _= self.select_satellite(self.selected_index); // Update the satellite at the current index
-    }
-
-    fn process_previous_command(&mut self){
-        let new_index = 0.max(self.selected_index.saturating_sub(1));
-        let _= self.select_satellite(new_index);
-    }
 
     fn process_enter_search(&mut self){
         self.is_searching = true;
     }
-
 
     fn process_input_char(&mut self, c:char){
         if self.is_searching{
@@ -272,14 +256,6 @@ impl App{
         }
     }
 
-    fn process_clear_search(&mut self){
-
-        self.search_query.clear();
-        self.is_searching = false;
-        self.update_satellites();
-        let _= self.update_history(45);
-
-    }
 
     fn process_remove_char(&mut self){
         if self.is_searching{
@@ -293,5 +269,36 @@ impl App{
                 }
             }
         }
+    }
+
+    fn process_clear_search(&mut self){
+        self.search_query.clear();
+        self.is_searching = false;
+        self.update_satellites();
+        let _= self.update_history(45);
+    }
+
+    /// Select the next satellite (bottom in the table)
+    fn process_next_command(&mut self){
+        let new_index = (self.selected_index.saturating_add(1)).min(self.visible_rows-1);
+        let _= self.select_satellite(new_index);
+    }
+
+    fn process_previous_command(&mut self){
+        let new_index = 0.max(self.selected_index.saturating_sub(1));
+        let _= self.select_satellite(new_index);
+    }
+
+    /// Go one page forward
+    fn process_next_page_command(&mut self){
+        let nb_page = self.calculate_page_count();
+        self.page_index = self.page_index.saturating_add(1).min(nb_page.saturating_sub(1)); // index pages : 0..nb_pages-1
+        let _= self.select_satellite(self.selected_index); // Update the satellite at the current index
+    }
+
+    /// Go one page backward
+    fn process_previous_page_command(&mut self){
+        self.page_index = self.page_index.saturating_sub(1).max(0);
+        let _= self.select_satellite(self.selected_index); // Update the satellite at the current index
     }
 }
